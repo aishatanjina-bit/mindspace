@@ -739,6 +739,22 @@ body:has(.walk[data-scene^=ex_]):has(.bloom) .room{padding-top:max(40px,6vh);pad
 .wk:is([data-pic=think_kind],[data-pic=think_step],[data-pic=think_again],[data-pic=think_clear]) .wk-fx{animation:tkGlow 6s ease-in-out infinite alternate}
 .wk[data-pic=think_again]{background-position:50% 100%}
 @media(max-aspect-ratio:1/1){.wk[data-pic=think_kind]{background-position:8% 100%}.wk[data-pic=think_step]{background-position:10% 100%}.wk[data-pic=think_again]{background-position:32% 100%}.wk[data-pic=think_clear]{background-position:12% 100%}}
+
+/* the three gentle suggestions after relax: the picture clear, the words low, over a soft light */
+.walk[data-scene^=lf_]::after{background:linear-gradient(to top,rgba(255,249,240,.94) 0%,rgba(255,249,240,.8) 20%,rgba(255,249,240,0) 44%)}
+body:has(.walk[data-scene^=lf_]) .room{justify-content:flex-end;padding-bottom:clamp(30px,9vh,96px)}
+body:has(.walk[data-scene^=lf_]) #lines .say{color:#4f4a52}
+.wk[data-pic=lf_tea]{background-position:74% 50%}
+.wk[data-pic=lf_tidy]{background-position:77% 50%}
+.wk[data-pic=lf_shower]{background-position:65% 50%}
+.wk[data-pic=lf_rest]{background-position:62% 50%}
+.wk[data-pic=lf_walk]{background-position:50% 50%}
+.wk[data-pic=lf_day]{background-position:35% 50%}
+.wk[data-pic=lf_air]{background-position:47% 50%}
+.wk[data-pic=lf_sleep]{background-position:15% 50%}
+.wk[data-pic=lf_read]{background-position:48% 50%}
+.wk[data-pic=lf_window]{background-position:50% 50%}
+.wk[data-pic^=lf_] .sway{display:none}
 </style>
 <style>.done,.sound,.done:hover{color:#2b3042}body.cf-night .done,body.cf-night .sound{color:#fffaf0}</style>
 <script>
@@ -1016,22 +1032,60 @@ let soundPref = null; try { soundPref = sessionStorage.getItem('ms_sound'); } ca
 let soundOn = soundPref === 'on';
 const synth = window.speechSynthesis || null;
 let voice = null;
+/* ---- the browser's own voice, made as human as the device allows: the most natural English voice it has,
+   a calm but not dragging pace, and real pauses at every "…" and full stop instead of one flat run ---- */
+const VOICE_NICE = /Natural|Neural|Premium|Enhanced|Online/i;
 function pickVoice(){
   if (!synth) return;
-  const vs = synth.getVoices(); if (!vs.length) return;
-  const like = ['Samantha','Google UK English Female','Microsoft Aria','Microsoft Jenny','Karen','Moira','Serena','Google US English'];
-  voice = like.map(n => vs.find(v => v.name.includes(n))).find(Boolean) || vs.find(v => /^en(-|_)/i.test(v.lang)) || null;
+  const vs = synth.getVoices().filter(v => /^en(-|_)/i.test(v.lang)); if (!vs.length) return;
+  const score = v => { const n = v.name; let s = 0;
+    if (VOICE_NICE.test(n)) s += 50;
+    if (/Ava|Emma|Jenny|Aria|Zoe|Serena|Sonia|Libby|Michelle|Samantha|Karen|Moira|Tessa|Allison|Susan|Kate/i.test(n)) s += 20;
+    if (/Google UK English Female|Google US English/i.test(n)) s += 12;
+    if (/en(-|_)(GB|US|AU|IE)/i.test(v.lang)) s += 3;
+    if (/Fred|Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Kathy|Grandma|Grandpa|Eddy|Flo|Reed|Rocko|Sandy|Shelley/i.test(n)) s -= 100;   // novelty voices
+    return s; };
+  voice = vs.sort((a, b) => score(b) - score(a))[0] || null;
+}
+let ttsQ = [], ttsGen = 0, ttsBusy = false, ttsTimer = 0;
+function ttsNext(){
+  if (!ttsQ.length){ ttsBusy = false; return; }
+  ttsBusy = true; const g = ttsGen, [s, gap] = ttsQ.shift();
+  const u = new SpeechSynthesisUtterance(s); if (voice){ u.voice = voice; u.lang = voice.lang; }
+  u.rate = voice && VOICE_NICE.test(voice.name) ? .94 : .9; u.pitch = 1; u.volume = 1;
+  u.onend = u.onerror = () => { if (g === ttsGen) ttsTimer = setTimeout(ttsNext, gap); };
+  synth.speak(u);
+}
+function ttsSay(text){
+  const parts = String(text).replace(/\.\.\./g, '\u2026').match(/[^.!?\u2026]+[.!?\u2026]*/g) || [];
+  for (const p of parts){
+    const s = p.trim(); if (!/[a-z0-9]/i.test(s)) continue;
+    const end = s.slice(-1), gap = end === '\u2026' ? 700 : /[.!?]/.test(end) ? 420 : 180;
+    ttsQ.push([end === '\u2026' ? s.slice(0, -1) + ',' : s, gap]);
+  }
+  if (!ttsBusy) ttsNext();
 }
 if (synth){ pickVoice(); synth.onvoiceschanged = pickVoice; }
 function voiced(){ return soundOn && document.body.classList.contains('voiced'); }
-function speak(text){
-  if (!synth || !voiced() || !text || SPEED < 1) return;
-  const u = new SpeechSynthesisUtterance(text.replace(/[\u2026]/g, '.'));
-  if (voice) u.voice = voice;
-  u.rate = .82; u.pitch = .95; u.volume = 1;
-  synth.speak(u);
+/* ---- recorded voice (ElevenLabs): every known line has its own mp3 in voice/, named by a short key of its text.
+   voice/manifest.json lists the keys that exist. A line without a recording is read by the browser voice, as before. ---- */
+const vKey = s => { s = String(s).replace(/\u2026/g, '...').replace(/\s+/g, ' ').trim(); let h = 2166136261; for (const c of s){ h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16).padStart(8, '0'); };
+let VOICES = null;
+(async () => { try { const r = await fetch('voice/manifest.json', {cache: 'no-cache'}); if (r.ok) VOICES = new Set(await r.json()); } catch (e) {} })();
+const vQueue = []; let vNow = null;
+function vNext(){
+  if (vNow || !vQueue.length) return;
+  const a = new Audio('voice/' + vQueue.shift() + '.mp3'); vNow = a; a.volume = 1;
+  const done = () => { if (vNow === a){ vNow = null; vNext(); } };
+  a.onended = done; a.onerror = done; a.play().catch(done);
 }
-function hush(){ try { synth && synth.cancel(); } catch (e) {} }
+function speak(text){
+  if (!voiced() || !text || SPEED < 1) return;
+  const vk = vKey(text); if (VOICES && VOICES.has(vk)){ vQueue.push(vk); vNext(); return; }
+  if (!synth) return;
+  ttsSay(text);
+}
+function hush(){ vQueue.length = 0; if (vNow){ try { vNow.pause(); } catch (e) {} vNow = null; } ttsQ.length = 0; ttsGen++; ttsBusy = false; clearTimeout(ttsTimer); try { synth && synth.cancel(); } catch (e) {} }
 async function say(t, text, opts = {}){
   const n = el('p', 'say' + (opts.cls ? ' ' + opts.cls : ''), text);
   $L.appendChild(n); speak(text);
@@ -1478,7 +1532,7 @@ const RIVER = (() => {
 /* ---------- the walk: one picture per early page (Kanchon's set) ---------- */
 const WALK = new Set(["lake", "path1", "path2", "bench", "cross", "window", "okay", "ready1", "ready2", "ready3", "ready4", "ready5", "breath2", "breath2_a", "breath2_b", "breath2_cloth", "breath2_seat", "breath2_lake", "breath2_in", "see2", "touch2", "hear2", "smell2", "feel2", "rest3", "rest4", "rest5", "rest6", "loose1", "loose2", "loose3", "loose4", "loose5", "rv_river1", "rk_river1", "rv_river2", "rk_river2", "rv_sit1", "rk_sit1", "rv_sit1b", "rv_stand", "rk_stand", "rv_sun3", "rk_sun3", "rv_leaves4", "rk_leaves4", "rv_sit5", "rk_sit5", "rv_moon6", "rk_moon6", "rv_stars7", "rk_stars7", "rv_lotus8", "rk_lotus8", "rv_path9", "rk_path9", "rv_shade10", "rk_shade10", "think1", "think2", "think3", "think_slow", "think_slow_fx", "think_feel", "think_feel_fx", "think_pattern", "think_pattern_fx", "think_zoom", "think_zoom_fx", "think_drift", "think_drift_fx", "think_keep", "think_keep_fx", "think_kind", "think_kind_fx", "think_step", "think_step_fx", "think_again", "think_again_fx", "think_clear", "think_clear_fx", "ex_desk", "ex_desk_fx", "ex_window", "ex_window_fx", "ex_kite", "ex_kite_fx", "ex_cups", "ex_cups_fx", "ex_breath", "ex_breath_fx", "rv_bowl11", "rk_bowl11", "rv_petal", "rv_door12", "rk_door12", "rv_curtain", "rv_listen13", "rk_listen13", "rv_boat", "rv_leaf", "rb_down", "rb_side", "rb_up", "ra_down", "ra_side", "ra_up", "lake_clouds", "path2_clouds", "cross_clouds", "bench_clouds"]);   // the pictures themselves arrive after the first page (see PICS)
 let walkNow = null;
-const STILL = /^(ready|breath|see|touch|hear|smell|feel|rest|loose|think)\d|^think_|^ex_/;   // calm's pictures: the camera never moves, only the light and the water do
+const STILL = /^(ready|breath|see|touch|hear|smell|feel|rest|loose|think)\d|^think_|^ex_|^lf_/;   // calm's pictures: the camera never moves, only the light and the water do
 function scenery(name, z = 1, origin = ''){
   RIVER.end();
   const id = name + '@' + z + origin;
@@ -1647,6 +1701,32 @@ async function quietExit(t){
   const p = ask(t, ['Back to the start']); $C.firstChild.className = 'link';
   await p; return go(landingFlow);
 }
+/* ---- three gentle things to do next, each with its own picture (after "I feel better" in relax and comfort) ---- */
+const GENTLE = {
+  tea:    ['Make yourself a warm cup of tea…', 'hold it in both hands for a moment.'],
+  shower: ['A warm shower might feel good…', 'let the water carry a little of the day away.'],
+  walk:   ['Take a short, slow walk…', 'no place to reach, just a few easy steps.'],
+  air:    ['Step outside for some fresh air…', 'one slow breath of the open sky.'],
+  day:    ['Let a little daylight in…', 'open the curtains and let the light find you.'],
+  read:   ['Read a few pages of something you like…', 'just a few. Nothing more is needed.'],
+  rest:   ['Give yourself permission to rest…', 'lie down for a while. You don\'t have to do anything.'],
+  sleep:  ['If you feel tired, let yourself sleep…', 'rest is not something you have to earn.'],
+  tidy:   ['Tidy one small thing…', 'just one. Finishing something small can feel good.'],
+  window: ['Sit by a window for a few minutes…', 'watch the world move slowly outside.']
+};
+const GENTLE_FOR = {anxiety: ['air', 'tea', 'walk', 'day', 'window'], sad: ['tea', 'window', 'shower', 'read', 'day'], angry: ['walk', 'shower', 'air', 'tea', 'tidy'], overwhelmed: ['rest', 'tidy', 'tea', 'sleep', 'shower']};
+// three different ones, and a different three on the next visit
+const gentleThree = emo => { const L = GENTLE_FOR[emo] || GENTLE_FOR.overwhelmed, n = turn('g_' + (emo || 'x')); return [0, 1, 2].map(j => L[(n + j) % L.length]); };
+['tea', 'shower', 'walk', 'air', 'day', 'read', 'rest', 'sleep', 'tidy'].forEach(k => PICS.when(k).then(u => PICS.put('w_lf_' + k, u)));
+PICS.when('curtain4').then(u => PICS.put('w_lf_window', u));
+async function relaxGentle(t){
+  for (const k of gentleThree(S.emo)){
+    const [x, y] = GENTLE[k];
+    await fade(t); scenery('lf_' + k);
+    $L.append(el('p', 'say tip', x), el('p', 'say small tip', y)); speak(x + ' ' + y); await w(t, 7600);
+  }
+  await fade(t); RIVER.go('path', 2.4);
+}
 async function oneLife(t){
   const emo = S.emo || 'overwhelmed';
   const n = turn('l_' + emo);
@@ -1722,12 +1802,12 @@ async function calm(t){
   document.body.classList.remove('breathing');
   busLevel(.38, 4);   // the waves keep going, a little softer, from here on
   // 3 · let go: tighten, hold, release. The flower opens a little further every time
-  await fade(t); calmPic('loose1');
+  await fade(t); RIVER.go('boat');
   await say(t, 'Let\'s release what your body is holding.'); await w(t, 2000);
   for (const [i, [tight, free]] of LOOSEN.entries()){
     await fade(t); gather(true); await say(t, tight, {hold: 0}); await w(t, 3400);
     await seq(t, [['Hold…', 3]]);
-    await fade(t); calmPic('loose' + (i + 2)); gather(false); await say(t, free, {hold: 0}); await w(t, 5400);
+    await fade(t); RIVER.go(['sun', 'leaves', 'grass', 'morning'][i] || 'morning'); gather(false); await say(t, free, {hold: 0}); await w(t, 5400);
   }
   await fade(t); await say(t, 'Notice the difference…', {hold: 0}); await w(t, 4200);
   // 4 · notice what is around you: a place to write down each thing you find
@@ -1742,11 +1822,11 @@ async function calm(t){
     await fade(t); await say(t, ack); await w(t, 1100);
   }
   // 5 · from head to feet: the body rests one part at a time
-  await fade(t); calmPic('rest3');
+  await fade(t); RIVER.go('dusk');
   const sink = v => document.documentElement.style.setProperty('--sink', v);   // where the words are on their way down, -1 to 1
   sink(-1); await say(t, 'Let\'s gently relax your body now.'); await w(t, 1800);
   for (const [i, [l, pic, sec]] of BODY.entries()){
-    await fade(t); calmPic(pic, 'rest3'); sink(-1 + 2 * i / (BODY.length - 1)); await say(t, l, {hold: 0}); await w(t, sec * 1000);
+    await fade(t); RIVER.go({rest3: 'dusk', rest4: 'moon', rest5: 'moon', rest6: 'stars'}[pic] || 'stars'); sink(-1 + 2 * i / (BODY.length - 1)); await say(t, l, {hold: 0}); await w(t, sec * 1000);
   }
   await fade(t); sink(0); await say(t, 'Your whole body… just as it is.', {hold: 0}); await w(t, 6000);
   wantWaves = false; stopAudio();
@@ -2053,7 +2133,7 @@ async function relax(t){
   await say(t, 'How are you feeling now?', {hold: 500});
   const i = await ask(t, ['I feel a little better', 'I still don\'t feel okay']);
   await fade(t);
-  if (i === 0){ await oneLife(t); return quietExit(t); }
+  if (i === 0){ await relaxGentle(t); return quietExit(t); }
   RIVER.go('shade');
   await say(t, 'That\'s okay.'); await w(t, 700);
   await say(t, 'Sometimes one session isn\'t enough.', {cls: 'small tip'}); await w(t, 700);
@@ -2760,14 +2840,16 @@ const CF = (() => {
   const TIPS = {anxiety: ['air', 'day', 'walk'], sad: ['tea', 'window', 'read', 'shower'], angry: ['walk', 'shower', 'air'], overwhelmed: ['rest', 'tidy', 'sleep']};
   const tipScene = k => k === 'window' ? 'curtain4' : k;   // the open window from "one small step"
   async function better(t){
-    const tip = TIPS[emo][turn('l_' + emo) % TIPS[emo].length];
-    const line = clean(SUG[tip]);
-    scene('home'); decode(tipScene(tip));
+    const tips = gentleThree(emo);
+    scene('home'); tips.forEach(k => decode(tipScene(k)));
     await clear(t);
     await show(t, 'Good.'); await sleep(t, 2400);
     await show(t, 'You deserved this.'); await sleep(t, 3200);
-    scene(tipScene(tip));
-    await show(t, line); await sleep(t, readMs(line) + 5000);
+    for (const tip of tips){
+      const line = GENTLE[tip].join(' ');
+      scene(tipScene(tip));
+      await show(t, line); await sleep(t, readMs(line) + 3800);
+    }
     scene('home');
     await show(t, 'Take your time heading back.');
     await sleep(t, 1800);
